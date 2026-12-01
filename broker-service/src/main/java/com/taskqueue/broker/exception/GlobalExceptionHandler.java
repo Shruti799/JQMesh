@@ -37,7 +37,7 @@ public class GlobalExceptionHandler{
         return buildResponse(
             HttpStatus.CONFLICT,
             exception.getMessage()
-        )
+        );
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
