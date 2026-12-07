@@ -92,17 +92,15 @@ class TaskSubmissionServiceTest{
 
         when(idempotencyService.getExistingTaskId(idempotencyKey)).thenReturn(null, null);
 
-        when(idempotencyService.register(idempotencyKey, task.getTaskId()))
-                .thenReturn(false);
+        when(idempotencyService.register(idempotencyKey, task.getTaskId())).thenReturn(false);
 
-        assertThrows(IllegalStateException.class,
-                () -> taskSubmissionService.submit(task, idempotencyKey));
+        assertThrows(IllegalStateException.class,() -> taskSubmissionService.submit(task, idempotencyKey));
 
         verifyNoInteractions(taskRepository, taskQueue);
     }
 
     @Test
-    void shouldRollbackWhenDatabasePersistenceFails() {
+    void shouldRollbackWhenDatabasePersistenceFails(){
 
         when(idempotencyService.getExistingTaskId(idempotencyKey))
                 .thenReturn(null);
@@ -118,12 +116,11 @@ class TaskSubmissionServiceTest{
 
         verify(taskQueue, never()).enqueue(any(Task.class));
         verify(taskRepository, never()).deleteById(any(UUID.class));
-        verify(idempotencyService)
-                .release(idempotencyKey, task.getTaskId());
+        verify(idempotencyService).release(idempotencyKey, task.getTaskId());
     }
 
     @Test
-    void shouldRollbackWhenRedisEnqueueFails() {
+    void shouldRollbackWhenRedisEnqueueFails(){
 
         when(idempotencyService.getExistingTaskId(idempotencyKey))
                 .thenReturn(null);
@@ -139,12 +136,11 @@ class TaskSubmissionServiceTest{
 
         verify(taskRepository).save(task);
         verify(taskRepository).deleteById(task.getTaskId());
-        verify(idempotencyService)
-                .release(idempotencyKey, task.getTaskId());
+        verify(idempotencyService).release(idempotencyKey, task.getTaskId());
     }
 
     @Test
-    void shouldThrowWhenTaskIsNull() {
+    void shouldThrowWhenTaskIsNull(){
 
         assertThrows(IllegalArgumentException.class,
                 () -> taskSubmissionService.submit(null, idempotencyKey));
@@ -153,7 +149,7 @@ class TaskSubmissionServiceTest{
     }
 
     @Test
-    void shouldThrowWhenIdempotencyKeyIsNull() {
+    void shouldThrowWhenIdempotencyKeyIsNull(){
 
         assertThrows(IllegalArgumentException.class,
                 () -> taskSubmissionService.submit(task, null));
@@ -162,7 +158,7 @@ class TaskSubmissionServiceTest{
     }
 
     @Test
-    void shouldThrowWhenIdempotencyKeyIsBlank() {
+    void shouldThrowWhenIdempotencyKeyIsBlank(){
 
         assertThrows(IllegalArgumentException.class,
                 () -> taskSubmissionService.submit(task, " "));
