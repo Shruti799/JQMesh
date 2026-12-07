@@ -13,12 +13,18 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
+import com.taskqueue.broker.repository.TaskRepository;
+import org.mockito.Mockito;
+import org.springframework.context.annotation.Bean;
+import static org.mockito.Mockito.verify;
+import static org.mockito.ArgumentMatchers.any;
 
 
 import java.time.Duration;
@@ -26,6 +32,8 @@ import java.time.Instant;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 
 @SpringJUnitConfig(AckServiceTest.TestConfig.class)
 
@@ -40,6 +48,9 @@ class AckServiceTest{
 
     @Autowired
     private StringRedisTemplate stringRedisTemplate;
+
+    @Autowired
+    private TaskRepository taskRepository;
 
     @BeforeEach
     void cleanRedis(){
@@ -97,10 +108,12 @@ class AckServiceTest{
                 );
 
         assertNull(processingScore);
+
+        verify(taskRepository).save(any(Task.class));
     }
 
     @Test
-    void acknowledge_shouldRejectWrongLeaseId() {
+    void acknowledge_shouldRejectWrongLeaseId(){
 
         UUID taskId = UUID.randomUUID();
 
@@ -128,7 +141,7 @@ class AckServiceTest{
     }
 
     @Test
-    void acknowledge_shouldRejectNonInProgressTask() {
+    void acknowledge_shouldRejectNonInProgressTask(){
 
         UUID taskId = UUID.randomUUID();
         UUID leaseId = UUID.randomUUID();
@@ -150,7 +163,7 @@ class AckServiceTest{
     }
 
     @Test
-    void acknowledge_shouldRejectMissingTask() {
+    void acknowledge_shouldRejectMissingTask(){
 
         UUID taskId = UUID.randomUUID();
         UUID leaseId = UUID.randomUUID();
@@ -188,7 +201,12 @@ class AckServiceTest{
         AckService.class,
         LuaScriptProvider.class
     })
-    static class TestConfig {
+
+    static class TestConfig{
+        @Bean
+        TaskRepository taskRepository(){
+            return Mockito.mock(TaskRepository.class);
+        }
     }
 }
 

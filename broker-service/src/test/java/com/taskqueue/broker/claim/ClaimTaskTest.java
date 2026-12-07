@@ -21,6 +21,13 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
+import com.taskqueue.broker.repository.TaskRepository;
+import org.mockito.Mockito;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.*;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
@@ -29,7 +36,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringJUnitConfig(ClaimTaskTest.TestConfig.class)
-class ClaimTaskTest {
+class ClaimTaskTest{
 
     @TestConfiguration
     @Import({
@@ -37,19 +44,25 @@ class ClaimTaskTest {
         RedisConfig.class,
         LuaScriptProvider.class
     })
-    static class TestConfig {
+    static class TestConfig{
 
         @Bean
         RedisPriorityQueue redisPriorityQueue(
                 RedisTemplate<String, String> stringRedisTemplate,
                 RedisTemplate<String, Task> taskRedisTemplate,
-                LuaScriptProvider luaScriptProvider) {
+                LuaScriptProvider luaScriptProvider, TaskRepository taskRepository){
 
             return new RedisPriorityQueue(
                 stringRedisTemplate,
                 taskRedisTemplate,
-                luaScriptProvider
+                luaScriptProvider,
+                taskRepository
             );
+        }
+
+        @Bean
+        TaskRepository taskRepository(){
+           return Mockito.mock(TaskRepository.class);
         }
     }
 
@@ -62,18 +75,23 @@ class ClaimTaskTest {
     @Autowired
     private RedisTemplate<String, Task> taskRedisTemplate;
 
+    @Autowired
+    private TaskRepository taskRepository;
+
     private final String queueName = "claim-test-queue";
 
     @BeforeEach
-    void setUp() {
+    void setUp(){
 
         stringRedisTemplate.getConnectionFactory()
             .getConnection()
             .serverCommands()
             .flushDb();
+
+        Mockito.clearInvocations(taskRepository);
     }
 
-    private Task createTask(double score) {
+    private Task createTask(double score){
 
         Task task = Task.builder()
             .taskId(UUID.randomUUID())
@@ -105,7 +123,7 @@ class ClaimTaskTest {
     }
 
     @Test
-    void shouldClaimHighestPriorityTask() {
+    void shouldClaimHighestPriorityTask(){
 
         Task lowPriorityTask = createTask(10.0);
         Task highPriorityTask = createTask(100.0);
@@ -132,10 +150,15 @@ class ClaimTaskTest {
             stringRedisTemplate.opsForZSet()
                 .zCard(RedisKeys.queue(queueName))
         );
+
+        verify(taskRepository).save(argThat(
+            savedTask -> savedTask.getTaskId()
+                .equals(highPriorityTask.getTaskId())
+        ));
     }
 
     @Test
-    void shouldReturnEmptyWhenQueueIsEmpty() {
+    void shouldReturnEmptyWhenQueueIsEmpty(){
 
         Optional<Task> result = redisPriorityQueue.claimNext(
             queueName,
@@ -144,10 +167,12 @@ class ClaimTaskTest {
         );
 
         assertTrue(result.isEmpty());
+
+        verifyNoInteractions(taskRepository);
     }
 
     @Test
-    void shouldUpdateTaskStatusAfterClaim() {
+    void shouldUpdateTaskStatusAfterClaim(){
 
         Task task = createTask(50.0);
 
@@ -174,10 +199,17 @@ class ClaimTaskTest {
 
         assertNotNull(claimedTask.getLeaseId());
         assertNotNull(claimedTask.getLeasedUntil());
+
+        verify(taskRepository).save(argThat(savedTask ->
+            savedTask.getTaskId().equals(task.getTaskId())
+            && savedTask.getStatus() == TaskStatus.IN_PROGRESS
+            && "worker-1".equals(savedTask.getWorkerId())
+            && savedTask.getLeaseId() != null
+        ));
     }
 
     @Test
-    void shouldAssignLeaseExpiryCorrectly() {
+    void shouldAssignLeaseExpiryCorrectly(){
 
         createTask(50.0);
 
@@ -204,10 +236,17 @@ class ClaimTaskTest {
         assertFalse(
             leasedUntil.isAfter(afterClaim.plus(leaseDuration))
         );
+
+        verify(taskRepository).save(argThat(
+          savedTask ->
+            savedTask.getStatus() == TaskStatus.IN_PROGRESS
+            && savedTask.getLeaseId() != null
+            && savedTask.getLeasedUntil() != null
+        ));
     }
 
     @Test
-    void shouldNotAllowSameTaskToBeClaimedTwice() {
+    void shouldNotAllowSameTaskToBeClaimedTwice(){
 
         createTask(50.0);
 
@@ -230,10 +269,12 @@ class ClaimTaskTest {
             stringRedisTemplate.opsForZSet()
                 .zCard(RedisKeys.processingQueue(queueName))
         );
+
+        verify(taskRepository, times(1)).save(any(Task.class));
     }
 
     @Test
-    void shouldIncrementDeliveryCountOnEveryClaim() {
+    void shouldIncrementDeliveryCountOnEveryClaim(){
 
         Task task = createTask(50.0);
 
@@ -257,10 +298,12 @@ class ClaimTaskTest {
 
         assertTrue(secondClaim.isPresent());
         assertEquals(2, secondClaim.get().getDeliveryCount());
+
+        verify(taskRepository, times(2)).save(any(Task.class));
     }
 
     @Test
-    void shouldRemoveStaleProcessingEntryWhenTaskDoesNotExist() {
+    void shouldRemoveStaleProcessingEntryWhenTaskDoesNotExist(){
 
         String taskId = UUID.randomUUID().toString();
 
@@ -283,6 +326,8 @@ class ClaimTaskTest {
             stringRedisTemplate.opsForZSet()
                 .zCard(RedisKeys.processingQueue(queueName))
         );
+
+        verifyNoInteractions(taskRepository);
     }
 }
 

@@ -8,6 +8,7 @@ import com.taskqueue.broker.storage.redis.RedisKeys;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
+import com.taskqueue.broker.repository.TaskRepository;
 
 import java.time.Instant;
 import java.util.Collections;
@@ -19,13 +20,16 @@ public class AckService{
     private final RedisTemplate<String, Task> taskRedisTemplate;
     private final RedisTemplate<String, String> stringRedisTemplate;
     private final LuaScriptProvider luaScriptProvider;
+    private final TaskRepository taskRepository;
 
 
-    public AckService(RedisTemplate<String, Task> taskRedisTemplate, RedisTemplate<String, String> stringRedisTemplate, LuaScriptProvider luaScriptProvider){
+    public AckService(RedisTemplate<String, Task> taskRedisTemplate, RedisTemplate<String, String> stringRedisTemplate, 
+        LuaScriptProvider luaScriptProvider, TaskRepository taskRepository){
 
         this.taskRedisTemplate = taskRedisTemplate;
         this.stringRedisTemplate = stringRedisTemplate;
         this.luaScriptProvider = luaScriptProvider;
+        this.taskRepository = taskRepository;
     }
 
     public boolean acknowledge(UUID taskId, UUID leaseId){
@@ -73,6 +77,9 @@ public class AckService{
 
         // Persisting updated task
         taskRedisTemplate.opsForValue().set("task:" + taskId, task);
+
+        // Persist updated task in PostgreSQL.
+        taskRepository.save(task);
 
         return true;
     }

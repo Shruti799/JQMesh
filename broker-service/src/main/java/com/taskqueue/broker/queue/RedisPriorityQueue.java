@@ -7,6 +7,7 @@ import com.taskqueue.broker.storage.redis.RedisKeys;
 import com.taskqueue.broker.storage.redis.LuaScriptProvider;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Component;
+import com.taskqueue.broker.repository.TaskRepository;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -23,10 +24,14 @@ public class RedisPriorityQueue implements TaskQueue{
 
     private final LuaScriptProvider luaScriptProvider;
 
-    public RedisPriorityQueue(RedisTemplate<String, String> stringRedisTemplate, RedisTemplate<String, Task> taskRedisTemplate, LuaScriptProvider luaScriptProvider){
+    private final TaskRepository taskRepository;
+
+    public RedisPriorityQueue(RedisTemplate<String, String> stringRedisTemplate, RedisTemplate<String, Task> taskRedisTemplate,
+         LuaScriptProvider luaScriptProvider, TaskRepository taskRepository){
         this.stringRedisTemplate = stringRedisTemplate;
         this.taskRedisTemplate = taskRedisTemplate;
         this.luaScriptProvider = luaScriptProvider;
+        this.taskRepository = taskRepository;
     }
 
     private String getQueueKey(String queueName){
@@ -121,6 +126,9 @@ public class RedisPriorityQueue implements TaskQueue{
         task.setUpdatedAt(now);
 
         saveTask(task);
+
+        // Persist updated task in PostgreSQL.
+        taskRepository.save(task);
 
         return Optional.of(task);
     }
