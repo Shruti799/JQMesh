@@ -17,6 +17,12 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 import org.springframework.data.redis.core.RedisTemplate;
 
+import com.taskqueue.broker.repository.TaskRepository;
+import org.mockito.Mockito;
+
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.*;
+
 import java.time.Instant;
 import java.util.UUID;
 
@@ -34,15 +40,20 @@ class CancelServiceTest {
     @Autowired
     private RedisTemplate<String, Task> taskRedisTemplate;
 
+    @Autowired
+    private TaskRepository taskRepository;
+
     @BeforeEach
-    void setUp() {
+    void setUp(){
         stringRedisTemplate.getConnectionFactory()
-                .getConnection()
-                .serverCommands()
-                .flushDb();
+            .getConnection()
+            .serverCommands()
+            .flushDb();
+
+        Mockito.clearInvocations(taskRepository);
     }
 
-    private Task createTask(TaskStatus status) {
+    private Task createTask(TaskStatus status){
         Task task = new Task();
         task.setTaskId(UUID.randomUUID());
         task.setQueueName("test-queue");
@@ -51,21 +62,21 @@ class CancelServiceTest {
         task.setUpdatedAt(Instant.now());
 
         taskRedisTemplate.opsForValue().set(
-                RedisKeys.task(task.getTaskId()),
-                task
+            RedisKeys.task(task.getTaskId()),
+            task
         );
 
         return task;
     }
 
     @Test
-    void cancelQueuedTask() {
+    void cancelQueuedTask(){
         Task task = createTask(TaskStatus.QUEUED);
 
         stringRedisTemplate.opsForZSet().add(
-                RedisKeys.queue(task.getQueueName()),
-                task.getTaskId().toString(),
-                1.0
+            RedisKeys.queue(task.getQueueName()),
+            task.getTaskId().toString(),
+            1.0
         );
 
         boolean result = redisPriorityQueue.cancel(task.getTaskId());
@@ -80,8 +91,14 @@ class CancelServiceTest {
 
         assertFalse(stringRedisTemplate.opsForZSet().rank(
                 RedisKeys.queue(task.getQueueName()),
-                task.getTaskId().toString()
-        ) != null);
+                task.getTaskId().toString()) != null);
+
+        verify(taskRepository).save(argThat(
+            savedTask ->
+                    savedTask.getTaskId().equals(task.getTaskId())
+                    && savedTask.getStatus() == TaskStatus.CANCELLED
+                    && savedTask.getUpdatedAt() != null
+        ));
     }
 
     @Test
@@ -98,8 +115,7 @@ class CancelServiceTest {
 
         assertTrue(result);
 
-        Task updatedTask = taskRedisTemplate.opsForValue()
-                .get(RedisKeys.task(task.getTaskId()));
+        Task updatedTask = taskRedisTemplate.opsForValue().get(RedisKeys.task(task.getTaskId()));
 
         assertNotNull(updatedTask);
         assertEquals(TaskStatus.CANCELLED, updatedTask.getStatus());
@@ -108,55 +124,66 @@ class CancelServiceTest {
                 RedisKeys.retryPendingQueue(),
                 task.getTaskId().toString()
         ));
+
+        verify(taskRepository).save(argThat(
+            savedTask ->
+                savedTask.getTaskId().equals(task.getTaskId())
+                && savedTask.getStatus() == TaskStatus.CANCELLED
+        ));
     }
 
     @Test
-    void cancelNonexistentTaskReturnsFalse() {
+    void cancelNonexistentTaskReturnsFalse(){
         boolean result = redisPriorityQueue.cancel(UUID.randomUUID());
 
         assertFalse(result);
+        verifyNoInteractions(taskRepository);
     }
 
     @Test
-    void cannotCancelInProgressTask() {
+    void cannotCancelInProgressTask(){
         Task task = createTask(TaskStatus.IN_PROGRESS);
 
         boolean result = redisPriorityQueue.cancel(task.getTaskId());
 
         assertFalse(result);
 
-        Task storedTask = taskRedisTemplate.opsForValue()
-                .get(RedisKeys.task(task.getTaskId()));
+        Task storedTask = taskRedisTemplate.opsForValue().get(RedisKeys.task(task.getTaskId()));
 
         assertNotNull(storedTask);
         assertEquals(TaskStatus.IN_PROGRESS, storedTask.getStatus());
+
+        verifyNoInteractions(taskRepository);
     }
 
     @Test
-    void cannotCancelAlreadyCancelledTask() {
+    void cannotCancelAlreadyCancelledTask(){
         Task task = createTask(TaskStatus.CANCELLED);
 
         boolean result = redisPriorityQueue.cancel(task.getTaskId());
 
         assertFalse(result);
+        verifyNoInteractions(taskRepository);
     }
 
     @Test
-    void cannotCancelCompletedTask() {
+    void cannotCancelCompletedTask(){
         Task task = createTask(TaskStatus.COMPLETED);
 
         boolean result = redisPriorityQueue.cancel(task.getTaskId());
 
         assertFalse(result);
+        verifyNoInteractions(taskRepository);
     }
 
     @Test
-    void cannotCancelDeadLetterTask() {
+    void cannotCancelDeadLetterTask(){
         Task task = createTask(TaskStatus.DEAD_LETTER);
 
         boolean result = redisPriorityQueue.cancel(task.getTaskId());
 
         assertFalse(result);
+        verifyNoInteractions(taskRepository);
     }
 
     @TestConfiguration
@@ -165,19 +192,25 @@ class CancelServiceTest {
             RedisConfig.class,
             LuaScriptProvider.class
     })
-    static class TestConfig {
+    static class TestConfig{
 
         @Bean
         RedisPriorityQueue redisPriorityQueue(
                 RedisTemplate<String, String> stringRedisTemplate,
                 RedisTemplate<String, Task> taskRedisTemplate,
-                LuaScriptProvider luaScriptProvider) {
+                LuaScriptProvider luaScriptProvider,
+                TaskRepository taskRepository){
 
             return new RedisPriorityQueue(
                     stringRedisTemplate,
                     taskRedisTemplate,
-                    luaScriptProvider
+                    luaScriptProvider,
+                    taskRepository
             );
+        }
+        @Bean
+        TaskRepository taskRepository(){
+            return Mockito.mock(TaskRepository.class);
         }
     }
 }

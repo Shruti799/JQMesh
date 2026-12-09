@@ -161,7 +161,7 @@ public class RedisPriorityQueue implements TaskQueue{
             taskId.toString()
         );
     
-        if (removed == null || removed == 0L){
+        if(removed == null || removed == 0L){
             return false;
         }
     
@@ -169,6 +169,8 @@ public class RedisPriorityQueue implements TaskQueue{
         task.setUpdatedAt(Instant.now());
     
         saveTask(task);
+
+        taskRepository.save(task);  // Persist cancellation in PostgreSQL
     
         return true;
     }
