@@ -10,6 +10,7 @@ import com.taskqueue.broker.dlq.DeadLetterService;
 
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
+import com.taskqueue.broker.repository.TaskRepository;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -23,18 +24,21 @@ public class RetryService{
     private final RedisTemplate<String, Task> taskRedisTemplate;
     private final LuaScriptProvider luaScriptProvider;
     private final DeadLetterService deadLetterService;
+    private final TaskRepository taskRepository;
 
     public RetryService(
             RetryPolicy retryPolicy,
             RedisTemplate<String, String> stringRedisTemplate,
             RedisTemplate<String, Task> taskRedisTemplate,
-            LuaScriptProvider luaScriptProvider, DeadLetterService deadLetterService){
+            LuaScriptProvider luaScriptProvider, DeadLetterService deadLetterService,
+            TaskRepository taskRepository){
 
         this.retryPolicy = retryPolicy;
         this.stringRedisTemplate = stringRedisTemplate;
         this.taskRedisTemplate = taskRedisTemplate;
         this.luaScriptProvider = luaScriptProvider;
         this.deadLetterService = deadLetterService;
+        this.taskRepository = taskRepository;
     }
 
     public boolean retry(Task task){
@@ -79,6 +83,8 @@ public class RetryService{
         
         // Persist updated task metadata.
         taskRedisTemplate.opsForValue().set(taskKey, task);
+
+        taskRepository.save(task);
         
         return true;
     }

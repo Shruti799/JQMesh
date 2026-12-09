@@ -19,6 +19,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
+import com.taskqueue.broker.repository.TaskRepository;
+
 
 import java.time.Duration;
 import java.time.Instant;
@@ -53,15 +55,22 @@ class RetryServiceTest{
                 RedisTemplate<String, String> stringRedisTemplate,
                 RedisTemplate<String, Task> taskRedisTemplate,
                 LuaScriptProvider luaScriptProvider,
-                DeadLetterService deadLetterService){
+                DeadLetterService deadLetterService,
+                TaskRepository taskRepository){
 
             return new RetryService(
                 retryPolicy,
                 stringRedisTemplate,
                 taskRedisTemplate,
                 luaScriptProvider,
-                deadLetterService
+                deadLetterService,
+                taskRepository
             );
+        }
+
+        @Bean
+        TaskRepository taskRepository() {
+            return Mockito.mock(TaskRepository.class);
         }
     }
 
@@ -76,6 +85,9 @@ class RetryServiceTest{
 
     @org.springframework.beans.factory.annotation.Autowired
     private RedisTemplate<String, Task> taskRedisTemplate;
+
+    @Autowired
+    private TaskRepository taskRepository;
 
     private Task task;
 
@@ -113,6 +125,8 @@ class RetryServiceTest{
             task.getTaskId().toString(),
             Instant.now().minusSeconds(10).toEpochMilli()
         );
+
+        Mockito.clearInvocations(taskRepository);
     }
 
     @Test
@@ -153,6 +167,17 @@ class RetryServiceTest{
         assertNotNull(savedTask);
         assertEquals(TaskStatus.RETRY_PENDING, savedTask.getStatus());
         assertEquals(1, savedTask.getRetryCount());
+
+        Mockito.verify(taskRepository).save(Mockito.argThat(
+            persistedTask ->
+                savedTask.getTaskId().equals(task.getTaskId())
+                && savedTask.getStatus() == TaskStatus.RETRY_PENDING
+                && savedTask.getRetryCount() == 1
+                && savedTask.getNextRetryAt() != null
+                && savedTask.getWorkerId() == null
+                && savedTask.getLeaseId() == null
+                && savedTask.getLeasedUntil() == null
+        ));
     }
 
     @Test
@@ -178,6 +203,8 @@ class RetryServiceTest{
                 RedisKeys.retryPendingQueue()
             )
         );
+
+        Mockito.verifyNoInteractions(taskRepository);
     }
 
     @Test
@@ -227,5 +254,7 @@ class RetryServiceTest{
                 RedisKeys.processingQueue(task.getQueueName())
             )
         );
+
+        Mockito.verifyNoInteractions(taskRepository);
     }
 }
